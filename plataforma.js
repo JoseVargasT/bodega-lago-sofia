@@ -121,26 +121,120 @@
     }
   };
 
-  /* ---------------- Botón de acceso del personal ---------------- */
+  /* ---------------- Acceso del personal: correo + contraseña ---------------- */
+  // El enlace de "restablecer contraseña" vuelve a la app con este evento
+  let recuperando = /type=recovery/.test(location.hash);
+  if (sb) sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { recuperando = true; abrir('nueva'); } });
+
+  const urlApp = () => location.origin + location.pathname;
+  let caja = null;
+  function estilos() {
+    if (document.getElementById('accStyle')) return;
+    const st = document.createElement('style'); st.id = 'accStyle';
+    st.textContent = `#acc{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:rgb(2 10 14/.7);backdrop-filter:blur(6px)}
+#acc .box{width:min(400px,100%);background:#0a2731;border:1px solid var(--line,#1f4d55);border-radius:18px;padding:22px;box-shadow:0 20px 60px rgb(0 0 0/.5);color:var(--ink,#e6fbfa)}
+#acc h2{margin:0 0 4px;font:700 20px "Space Grotesk",sans-serif}#acc p{margin:0 0 14px;color:var(--mute,#8ab3b6);font-size:14px}
+#acc label{display:block;font-size:13px;font-weight:600;color:var(--mute,#8ab3b6);margin:10px 0 4px}
+#acc input{width:100%;padding:11px 12px;border-radius:11px;border:1px solid var(--line,#1f4d55);background:#04161d;color:inherit;font:inherit}
+#acc .row{display:flex;gap:8px;margin-top:16px}#acc .row button{flex:1}
+#acc .b{padding:11px;border-radius:12px;border:0;font-weight:700;cursor:pointer;background:linear-gradient(135deg,#2ee6d6,#13a7b8);color:#04141b}
+#acc .s{background:transparent;border:1px solid var(--line,#1f4d55);color:inherit}
+#acc .lk{background:none;border:0;color:#2ee6d6;cursor:pointer;padding:0;font:inherit;font-size:13px;text-decoration:underline}
+#acc .links{display:flex;justify-content:space-between;gap:8px;margin-top:14px;flex-wrap:wrap}
+#acc .msg{margin-top:12px;font-size:13px;min-height:18px}#acc .msg.err{color:#ff7a59}#acc .msg.ok{color:#5cf2a6}`;
+    document.head.appendChild(st);
+  }
+  const cerrarAcc = () => { if (caja) { caja.remove(); caja = null; } };
+  const correoOk = m => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(m);
+  async function esPersonal(m) {
+    const { data } = await sb.from('staff').select('email').eq('email', m).maybeSingle();
+    return !!data;
+  }
+  function abrir(modo, mailPre) {
+    estilos(); cerrarAcc();
+    const mail = String(mailPre || lsGet('bod_mail') || '').replace(/["<>&']/g, '');
+    const vistas = {
+      entrar: `<h2>Acceso personal</h2><p>Bodega, Adquisiciones y Gerencia.</p>
+        <label for="aMail">Correo</label><input id="aMail" type="email" autocomplete="username" value="${mail}">
+        <label for="aPass">Contraseña</label><input id="aPass" type="password" autocomplete="current-password">
+        <div class="row"><button class="b s" data-x>Cancelar</button><button class="b" data-go>Ingresar</button></div>
+        <div class="links"><button class="lk" data-m="crear">Primera vez: crear contraseña</button><button class="lk" data-m="olvido">¿Olvidaste tu contraseña?</button></div>`,
+      crear: `<h2>Crear contraseña</h2><p>Solo la primera vez. Te llegará un correo para confirmar que es tuyo; después entras siempre con tu contraseña.</p>
+        <label for="aMail">Correo de Lago Sofía</label><input id="aMail" type="email" autocomplete="username" value="${mail}">
+        <label for="aPass">Nueva contraseña (mínimo 8 caracteres)</label><input id="aPass" type="password" autocomplete="new-password">
+        <label for="aPass2">Repite la contraseña</label><input id="aPass2" type="password" autocomplete="new-password">
+        <div class="row"><button class="b s" data-m="entrar">Volver</button><button class="b" data-go>Crear</button></div>`,
+      olvido: `<h2>Restablecer contraseña</h2><p>Te enviaremos un enlace a tu correo para crear una contraseña nueva.</p>
+        <label for="aMail">Correo</label><input id="aMail" type="email" autocomplete="username" value="${mail}">
+        <div class="row"><button class="b s" data-m="entrar">Volver</button><button class="b" data-go>Enviar enlace</button></div>`,
+      nueva: `<h2>Nueva contraseña</h2><p>Escribe tu nueva contraseña.</p>
+        <label for="aPass">Nueva contraseña (mínimo 8 caracteres)</label><input id="aPass" type="password" autocomplete="new-password">
+        <label for="aPass2">Repite la contraseña</label><input id="aPass2" type="password" autocomplete="new-password">
+        <div class="row"><button class="b" data-go>Guardar contraseña</button></div>`
+    };
+    caja = document.createElement('div'); caja.id = 'acc';
+    caja.innerHTML = `<div class="box" role="dialog" aria-modal="true">${vistas[modo]}<div class="msg" id="aMsg"></div></div>`;
+    document.body.appendChild(caja);
+    const $a = id => caja.querySelector('#' + id);
+    const msg = (t, ok) => { const m = $a('aMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    (caja.querySelector('input') || {}).focus?.();
+    caja.addEventListener('keydown', e => { if (e.key === 'Enter') caja.querySelector('[data-go]').click(); if (e.key === 'Escape' && modo !== 'nueva') cerrarAcc(); });
+    caja.addEventListener('click', async e => {
+      const t = e.target;
+      if (t.matches('[data-x]') || (t === caja && modo !== 'nueva')) return cerrarAcc();
+      if (t.dataset.m) return abrir(t.dataset.m, $a('aMail')?.value.trim());
+      if (!t.matches('[data-go]')) return;
+      const m = ($a('aMail')?.value || '').trim().toLowerCase(), p1 = $a('aPass')?.value || '', p2 = $a('aPass2')?.value;
+      if (modo !== 'nueva' && !correoOk(m)) return msg('Escribe un correo válido');
+      if ((modo === 'crear' || modo === 'nueva') && p1.length < 8) return msg('La contraseña debe tener al menos 8 caracteres');
+      if ((modo === 'crear' || modo === 'nueva') && p1 !== p2) return msg('Las contraseñas no coinciden');
+      if (modo === 'entrar' && !p1) return msg('Escribe tu contraseña');
+      t.disabled = true; msg('Un momento…', true);
+      try {
+        if (modo !== 'nueva') lsSet('bod_mail', m);
+        if (modo === 'entrar') {
+          const { error } = await sb.auth.signInWithPassword({ email: m, password: p1 });
+          if (error) throw /confirm/i.test(error.message) ? new Error('Aún no confirmas tu correo. Abre el enlace que te enviamos al crear la contraseña.') : new Error('Correo o contraseña incorrectos');
+          location.reload(); return;
+        }
+        if (modo === 'crear') {
+          if (!(await esPersonal(m))) throw new Error('Este correo no está registrado como personal de bodega');
+          const { data, error } = await sb.auth.signUp({ email: m, password: p1, options: { emailRedirectTo: urlApp() } });
+          if (error) throw new Error(/registered|exists/i.test(error.message) ? 'Este correo ya tiene contraseña. Usa "¿Olvidaste tu contraseña?"' : error.message);
+          if (data.session) { location.reload(); return; }
+          if (data.user && Array.isArray(data.user.identities) && !data.user.identities.length) throw new Error('Este correo ya tiene contraseña. Usa "¿Olvidaste tu contraseña?"');
+          msg('Listo. Revisa tu correo y abre el enlace de confirmación; luego ingresa con tu contraseña.', true); return;
+        }
+        if (modo === 'olvido') {
+          const { error } = await sb.auth.resetPasswordForEmail(m, { redirectTo: urlApp() });
+          if (error) throw new Error(/rate|seconds/i.test(error.message) ? 'Espera un momento antes de pedir otro enlace' : error.message);
+          msg('Te enviamos un enlace. Ábrelo en este dispositivo para crear tu nueva contraseña.', true); return;
+        }
+        if (modo === 'nueva') {
+          const { error } = await sb.auth.updateUser({ password: p1 });
+          if (error) throw new Error(/different/i.test(error.message) ? 'La nueva contraseña debe ser distinta a la anterior' : error.message);
+          recuperando = false; history.replaceState(null, '', urlApp());
+          msg('Contraseña guardada. Entrando…', true); setTimeout(() => location.reload(), 900); return;
+        }
+      } catch (er) { msg(er.message || 'No se pudo completar. Intenta de nuevo.'); }
+      finally { t.disabled = false; }
+    });
+  }
+
   function ui() {
     const head = document.querySelector('header'); if (!head || !sb) return;
     const b = document.createElement('button');
     b.className = 'pill'; b.style.cssText = 'background:transparent;border-color:var(--line);color:var(--mute)';
     head.appendChild(b);
     preparar().then(() => {
+      if (recuperando) abrir('nueva');
       if (sesion) {
         b.textContent = 'Salir'; b.title = sesion.user.email;
         b.onclick = async () => { await sb.auth.signOut(); location.reload(); };
         if (!staffNombre) setTimeout(() => window.toast && toast('Tu correo no está registrado como personal de bodega'), 800);
       } else {
         b.textContent = 'Acceso personal';
-        b.onclick = async () => {
-          const mail = (prompt('Correo de Lago Sofía (bodega, adquisiciones o gerencia):') || '').trim().toLowerCase();
-          if (!mail) return;
-          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) return alert('Correo no válido');
-          const { error } = await sb.auth.signInWithOtp({ email: mail, options: { emailRedirectTo: location.origin + location.pathname } });
-          alert(error ? 'No se pudo enviar el enlace: ' + error.message : 'Te enviamos un enlace a ' + mail + '. Ábrelo en este mismo dispositivo para ingresar.');
-        };
+        b.onclick = () => abrir('entrar');
       }
     });
   }
